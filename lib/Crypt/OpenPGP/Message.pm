@@ -8,6 +8,12 @@ use Crypt::OpenPGP::Buffer;
 use Crypt::OpenPGP::PacketFactory;
 use parent qw( Crypt::OpenPGP::ErrorHandler );
 
+## Upper bound on the number of packets in a message; 0 disables it.
+## A message is a handful of packets, plus one for each recipient. Without
+## a limit, a small compressed packet can hold millions of tiny packets,
+## each of which takes far more time and memory to read than it is long.
+our $MAX_PACKETS = 10_000;
+
 sub new {
     my $class = shift;
     my $msg = bless { }, $class;
@@ -62,7 +68,7 @@ sub read {
     }
     my $buf = Crypt::OpenPGP::Buffer->new;
     $buf->append($data);
-    $msg->restore($buf);
+    $msg->restore($buf) or return;
     push @{ $msg->{pieces} }, $pt if $pt;
     1;
 }
@@ -70,9 +76,17 @@ sub read {
 sub restore {
     my $msg = shift;
     my($buf) = @_;
-    while (my $packet = Crypt::OpenPGP::PacketFactory->parse($buf)) {
+    ## Count every packet read, also those of unknown types, which are
+    ## skipped: they take time to read as well.
+    my $max = $MAX_PACKETS;
+    my %count = ( seen => 0, max => $max );
+    while (my $packet = Crypt::OpenPGP::PacketFactory->parse(
+                            $buf, undef, undef, $max ? \%count : undef )) {
         push @{ $msg->{pieces} }, $packet;
     }
+    return (ref $msg)->error("Message has more than $max packets")
+        if $max && $count{seen} > $max;
+    1;
 }
 
 sub pieces { @{ $_[0]->{pieces} } }
@@ -141,6 +155,21 @@ In this case, set I<IsPacketStream> to a true value, and the ASCII armour
 detection will be skipped.
 
 =back
+
+The number of packets in a message is limited, because a small
+compressed packet can hold millions of tiny packets, each of which takes
+far more time and memory to read than it is long. I<new> fails with an
+error for data that holds more than
+I<$Crypt::OpenPGP::Message::MAX_PACKETS> packets (10,000 by default),
+counting packets of unknown types, which are skipped. The higher-level
+I<Crypt::OpenPGP> methods (I<decrypt>, I<verify> and I<handle>) read
+their input, and decompressed and decrypted data, in this way. To change
+the limit set the package variable; a value of C<0> disables it:
+
+    local $Crypt::OpenPGP::Message::MAX_PACKETS = 100_000;
+
+See also I<$Crypt::OpenPGP::Compressed::MAX_SIZE>, which limits the size
+of decompressed data.
 
 =head2 $msg->pieces
 
