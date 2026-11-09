@@ -365,7 +365,10 @@ sub verify {
     } else {
         return $pgp->error("SigFile contents are strange");
     }
-    my @pte = ($sig->{type} == 1 ? (Mode => "t") : () );
+    unless ($sig->{type} == 0x00 || $sig->{type} == 0x01 || $sig->{type} == 0x02) {
+        return $pgp->error(sprintf("Invalid signature type 0x%02X: not a document signature", $sig->{type}));
+    }
+    my @pte = ($sig->{type} == 0x01 ? (Mode => "t") : () );
     unless ($data) {
         if ($param{Data}) {
             $data = Crypt::OpenPGP::Plaintext->new( Data => $param{Data}, @pte );
