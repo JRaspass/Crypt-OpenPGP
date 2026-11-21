@@ -267,6 +267,12 @@ sub sign {
     }
     unless ($cert = $param{Key}) {
         my $kid = $param{KeyID} or return $pgp->error("No KeyID specified");
+        ## Short (32-bit) key IDs are trivially collidable; say so rather
+        ## than reporting that the key could not be found.
+        return $pgp->error("Invalid KeyID '$kid': need the 16-digit " .
+                           "hexadecimal key ID (short 8-digit key IDs " .
+                           "are not accepted)")
+            unless $kid =~ /\A[\da-fA-F]{16}\z/;
         my $ring = $pgp->secrings->[0]
             or return $pgp->error("No secret keyrings");
         my $kb = $ring->find_keyblock_by_keyid(pack 'H*', $kid) or
@@ -489,7 +495,12 @@ sub encrypt {
             }
             for my $r (@recips) {
                 my($lr, @kb) = (length($r));
-                if (($lr == 8 || $lr == 16) && $r !~ /[^\da-fA-F]/) {
+                ## Short (32-bit) key IDs are trivially collidable; refuse
+                ## them rather than letting them fall through to a UID search.
+                return $pgp->error("Short KeyID '$r' is not accepted; " .
+                                   "use the 16-digit key ID")
+                    if $lr == 8 && $r !~ /[^\da-fA-F]/;
+                if ($lr == 16 && $r !~ /[^\da-fA-F]/) {
                     my $id = pack 'H*', $r;
                     @kb = $ring->find_keyblock_by_keyid($id) if $ring;
                     @kb = $server->find_keyblock_by_keyid($id)
@@ -1154,16 +1165,16 @@ data in I<Data> overrides that in I<Filename>.
 The intended recipients of the encrypted message. In other words,
 either the key IDs or user IDs of the public keys that should be used
 to encrypt the message. Each recipient specified should be either a
-key ID--an 8-digit or 16-digit hexadecimal number--or part of a user
-ID that can be used to look up the user's public key in your keyring.
-Examples:
+key ID--a 16-digit hexadecimal number--or part of a user ID that can
+be used to look up the user's public key in your keyring. Examples:
 
-    8-digit hex key ID: 123ABC45
     16-digit hex key ID: 678DEF90123ABC45
     (Part of) User ID: foo@bar
 
-Note that the 8-digit hex key ID is the last 8 digits of the (long)
-16-digit hex key ID.
+Short 8-digit hex key IDs (the last 8 digits of the 16-digit key ID)
+are no longer accepted, because they are trivial to collide: a
+recipient that is exactly 8 hexadecimal digits causes I<encrypt> to
+return an error. Use the full 16-digit key ID instead.
 
 If you wish to encrypt the message for multiple recipients, the value
 of I<Recipients> should be a reference to a list of recipients (as
@@ -1256,7 +1267,9 @@ By default the returned data is not armoured.
 If you wish to sign the plaintext message before encrypting it, provide
 I<encrypt> with the I<SignKeyID> parameter and give it a key ID with
 which the message can be signed. This allows recipients of your message
-to verify its validity.
+to verify its validity. As with the I<KeyID> parameter to I<sign>, the
+key ID must be a 16-digit hexadecimal number; short 8-digit key IDs are
+not accepted.
 
 By default messages not signed.
 
@@ -1474,6 +1487,8 @@ By default I<Clearsign> is false.
 
 The ID of the secret key that should be used to sign the message. The
 value of the key ID should be specified as a 16-digit hexadecimal number.
+Short 8-digit key IDs are not accepted, because they are trivial to
+collide; I<sign> returns an error if given one.
 
 This argument is mandatory.
 

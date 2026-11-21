@@ -307,7 +307,11 @@ sub get_seckey {
     my $kb;
     if (my $user = $opts->{'local-user'}) {
         my($lr, @kb) = (length($user));
-        if (($lr == 8 || $lr == 16) && $user !~ /[^\da-fA-F]/) {
+        ## Short (32-bit) key IDs are trivially collidable; refuse them.
+        return $pgp->error("Short key ID '$user' is not accepted for " .
+                           "--local-user; use the 16-digit key ID")
+            if $lr == 8 && $user !~ /[^\da-fA-F]/;
+        if ($lr == 16 && $user !~ /[^\da-fA-F]/) {
             @kb = $ring->find_keyblock_by_keyid(pack 'H*', $user);
         } else {
             @kb = $ring->find_keyblock_by_uid($user);

@@ -333,16 +333,17 @@ USAGE
         The intended recipients of the encrypted message. In other words,
         either the key IDs or user IDs of the public keys that should be
         used to encrypt the message. Each recipient specified should be
-        either a key ID--an 8-digit or 16-digit hexadecimal number--or part
-        of a user ID that can be used to look up the user's public key in
-        your keyring. Examples:
+        either a key ID--a 16-digit hexadecimal number--or part of a user ID
+        that can be used to look up the user's public key in your keyring.
+        Examples:
 
-            8-digit hex key ID: 123ABC45
             16-digit hex key ID: 678DEF90123ABC45
             (Part of) User ID: foo@bar
 
-        Note that the 8-digit hex key ID is the last 8 digits of the (long)
-        16-digit hex key ID.
+        Short 8-digit hex key IDs (the last 8 digits of the 16-digit key ID)
+        are no longer accepted, because they are trivial to collide: a
+        recipient that is exactly 8 hexadecimal digits causes *encrypt* to
+        return an error. Use the full 16-digit key ID instead.
 
         If you wish to encrypt the message for multiple recipients, the
         value of *Recipients* should be a reference to a list of recipients
@@ -437,7 +438,9 @@ USAGE
         If you wish to sign the plaintext message before encrypting it,
         provide *encrypt* with the *SignKeyID* parameter and give it a key
         ID with which the message can be signed. This allows recipients of
-        your message to verify its validity.
+        your message to verify its validity. As with the *KeyID* parameter
+        to *sign*, the key ID must be a 16-digit hexadecimal number; short
+        8-digit key IDs are not accepted.
 
         By default messages not signed.
 
@@ -647,7 +650,8 @@ USAGE
 
         The ID of the secret key that should be used to sign the message.
         The value of the key ID should be specified as a 16-digit
-        hexadecimal number.
+        hexadecimal number. Short 8-digit key IDs are not accepted, because
+        they are trivial to collide; *sign* returns an error if given one.
 
         This argument is mandatory.
 

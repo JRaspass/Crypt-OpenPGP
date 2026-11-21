@@ -84,11 +84,12 @@ sub add {
 sub find_keyblock_by_keyid {
     my $ring = shift;
     my($key_id) = @_;
+    return $ring->error("KeyID must be 8 bytes")
+        unless defined $key_id && length($key_id) == 8;
     my $ref = $ring->{by_keyid}{$key_id};
     unless ($ref) {
-        my $len = length($key_id);
         my @kbs = $ring->find_keyblock(
-            sub { substr($_[0]->key_id, -$len, $len) eq $key_id },
+            sub { $_[0]->key_id eq $key_id },
             [ PGP_PKT_PUBLIC_KEY, PGP_PKT_SECRET_KEY,
               PGP_PKT_PUBLIC_SUBKEY, PGP_PKT_SECRET_SUBKEY ], 1 );
         return unless @kbs;
@@ -223,23 +224,23 @@ This argument is optional.
 =head2 $ring->find_keyblock_by_keyid($key_id)
 
 Looks up the key ID I<$key_id> in the keyring I<$ring>. I<$key_id>
-should be either a 4-octet or 8-octet string--it should I<not> be a
-string of hexadecimal digits. If that is what you have, use I<pack> to
-convert it to an octet string:
+should be an 8-octet string--it should I<not> be a string of
+hexadecimal digits. If that is what you have (16 hex digits), use
+I<pack> to convert it to an octet string:
 
     pack 'H*', $hex_key_id
 
 If a keyblock is found where the key ID of either the master key or
-subkey matches I<$key_id>, that keyblock will be returned. The
-definition of "match" depends on the length of I<$key_id>: if it is a
-16-digit hex number, only exact matches will be returned; if it is an
-8-digit hex number, any keyblocks containing keys whose last 8 hex
-digits match I<$key_id> will be returned.
+subkey matches I<$key_id> exactly, that keyblock will be returned.
+
+Short 4-octet key IDs (8 hex digits) are no longer accepted, because
+they are trivial to collide: a I<$key_id> that is not exactly 8 octets
+long is rejected, and the lookup fails with an error available from
+I<< $ring->errstr >>.
 
 In scalar context, only the first keyblock found in the keyring is
-returned; in list context, all matching keyblocks are returned. In
-practice, duplicated key IDs are rare, particularly so if you specify
-the full 16 hex digits in I<$key_id>.
+returned; in list context, all matching keyblocks are returned. Note
+that even a full 8-octet key ID is not guaranteed to be unique.
 
 Returns false on failure (C<undef> in scalar context, an empty list in
 list context).

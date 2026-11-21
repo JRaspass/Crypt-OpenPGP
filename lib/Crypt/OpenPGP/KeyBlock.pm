@@ -32,8 +32,7 @@ sub signing_key {
     }
 }
 
-sub key_by_id { $_[0]->{keys_by_id}->{$_[1]} ||
-                $_[0]->{keys_by_short_id}->{$_[1]} }
+sub key_by_id { $_[0]->{keys_by_id}->{$_[1]} }
 
 sub new {
     my $class = shift;
@@ -55,9 +54,7 @@ sub add {
     push @{ $kb->{pkt}->{ ref($pkt) } }, $pkt;
     push @{ $kb->{order} }, $pkt;
     if (ref($pkt) eq 'Crypt::OpenPGP::Certificate') {
-        my $kid = $pkt->key_id;
-        $kb->{keys_by_id}{ $kid } = $pkt;
-        $kb->{keys_by_short_id}{ substr $kid, -4, 4 } = $pkt;
+        $kb->{keys_by_id}{ $pkt->key_id } = $pkt;
     }
 }
 
@@ -121,6 +118,16 @@ Returns the key that performs signing in this key block. For example,
 if a DSA key is the master key in a key block with an ElGamal subkey,
 I<encrypting_key> returns the DSA master key certificate, because DSA
 supports signing/verification.
+
+=head2 $kb->key_by_id($key_id)
+
+Returns the certificate (a I<Crypt::OpenPGP::Certificate> object) in
+this key block--master key or subkey--whose key ID is exactly
+I<$key_id>, or C<undef> if there is none. I<$key_id> should be the
+8-octet binary key ID, I<not> a string of hexadecimal digits.
+
+Short 4-octet key IDs are no longer matched, because they are trivial
+to collide.
 
 =head2 $kb->add($packet)
 
