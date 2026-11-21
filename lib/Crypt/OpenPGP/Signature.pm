@@ -21,8 +21,9 @@ our %KEY_ALG = (
 sub key_id {
     my $sig = shift;
     unless ($sig->{key_id}) {
+        ## A v4 signature need not carry an issuer key ID subpacket.
         my $sp = $sig->find_subpacket(16);
-        $sig->{key_id} = $sp->{data};
+        $sig->{key_id} = $sp->{data} if $sp;
     }
     $sig->{key_id};
 }

@@ -371,6 +371,9 @@ sub verify {
     } else {
         return $pgp->error("SigFile contents are strange");
     }
+    ## A one-pass signature packet need not be followed by a signature.
+    return $pgp->error("No signature packet found")
+        unless ref($sig) eq 'Crypt::OpenPGP::Signature';
     unless ($sig->{type} == 0x00 || $sig->{type} == 0x01 || $sig->{type} == 0x02) {
         return $pgp->error(sprintf("Invalid signature type 0x%02X: not a document signature", $sig->{type}));
     }
@@ -392,6 +395,8 @@ sub verify {
     my($cert, $kb);
     unless ($cert = $param{Key}) {
         my $key_id = $sig->key_id;
+        return $pgp->error("Signature does not identify its issuer")
+            unless defined $key_id;
         my $ring = $pgp->pubrings->[0];
         unless ($ring && ($kb = $ring->find_keyblock_by_keyid($key_id))) {
             my $cfg = $pgp->{cfg};
@@ -424,7 +429,15 @@ sub verify {
     }
     return $pgp->error("Message hash does not match signature checkbytes")
         unless $found;
-    my $valid = $cert->key->public_key->verify($sig, $dgst) ?
+    ## Which key is used is decided by the issuer named in the signature,
+    ## which is attacker-supplied: it may name a key that cannot sign, or
+    ## one of another algorithm than the signature says it was made with.
+    my $pk = $cert->key->public_key;
+    return $pgp->error("Signature was not made with the algorithm of " .
+                       "the key it names")
+        unless $pk->can_sign && defined $sig->{pk_alg} &&
+               $sig->{pk_alg} == $pk->alg_id;
+    my $valid = $pk->verify($sig, $dgst) ?
       ($kb && $kb->primary_uid ? $kb->primary_uid : 1) : 0;
 
     $wants_object ? ($valid, $sig) : $valid;
@@ -622,8 +635,10 @@ sub decrypt {
             }
             $sym_key = shift @pieces;
         }
+        ## Without a match the loop has run past the session key packets.
         return $pgp->error("Can't find a secret key to decrypt message")
-            unless $kb || $cert;
+            unless ($kb || $cert) &&
+                   ref($sym_key) eq 'Crypt::OpenPGP::SessionKey';
         if ($kb) {
             $cert = $kb->key_by_id($sym_key->key_id);
             $cert->uid($kb->primary_uid);
@@ -654,6 +669,11 @@ sub decrypt {
     }
     my $enc = $pieces[0];
 
+    ## The message is attacker-supplied: it need not contain an encrypted
+    ## data packet where one is expected.
+    return $pgp->error("No encrypted data packet found in message")
+        unless ref($enc) eq 'Crypt::OpenPGP::Ciphertext';
+
     ## If there is still no symkey and symmetric algorithm, *and* the
     ## first packet is a Crypt::OpenPGP::Ciphertext packet, assume that
     ## the packet is encrypted using a symmetric key, using a 'Simple' s2k.
@@ -662,7 +682,8 @@ sub decrypt {
             return $pgp->error("Need passphrase to decrypt session key");
         require Crypt::OpenPGP::Cipher;
         require Crypt::OpenPGP::S2k;
-        my $ciph = Crypt::OpenPGP::Cipher->new('IDEA');
+        my $ciph = Crypt::OpenPGP::Cipher->new('IDEA') or
+            return $pgp->error( Crypt::OpenPGP::Cipher->errstr );
         my $s2k = Crypt::OpenPGP::S2k->new('Simple');
         $s2k->{hash} = Crypt::OpenPGP::Digest->new('MD5');
         $key = $s2k->generate($pass, $ciph->keysize);
@@ -687,7 +708,9 @@ sub decrypt {
 
     my($valid, $sig);
     $msg = Crypt::OpenPGP::Message->new( Data => $data,
-                                         IsPacketStream => 1 );
+                                         IsPacketStream => 1 ) or
+        return $pgp->error("Reading decrypted data failed: " .
+            Crypt::OpenPGP::Message->errstr);
     @pieces = $msg->pieces;
 
     ## If the first packet in the decrypted data is compressed,
@@ -696,7 +719,9 @@ sub decrypt {
         $data = $pieces[0]->decompress or
             return $pgp->error("Decompression error: " . $pieces[0]->errstr);
         $msg = Crypt::OpenPGP::Message->new( Data => $data,
-                                             IsPacketStream => 1 );
+                                             IsPacketStream => 1 ) or
+            return $pgp->error("Reading decompressed data failed: " .
+                Crypt::OpenPGP::Message->errstr);
         @pieces = $msg->pieces;
     }
 
@@ -711,6 +736,10 @@ sub decrypt {
     } else {
         $pt = $pieces[0];
     }
+    ## The decrypted content is attacker-supplied: it need not contain a
+    ## literal data packet where one is expected.
+    return $pgp->error("No data packet found in decrypted message")
+        unless ref($pt) eq 'Crypt::OpenPGP::Plaintext';
 
     $wants_verify ? ($pt->data, $valid, $sig) : $pt->data;
 }
