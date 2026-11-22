@@ -68,7 +68,8 @@ sub dash_escape {
 
 sub dash_unescape {
     my($data) = @_;
-    $data =~ s/^-\s//mg;
+    ## The escape is a dash and a space, and nothing else.
+    $data =~ s/^- //mg;
     $data;
 }
 

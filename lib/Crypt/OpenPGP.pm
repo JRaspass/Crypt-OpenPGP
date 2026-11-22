@@ -191,10 +191,21 @@ sub handle {
     while (ref($pieces[0]) eq 'Crypt::OpenPGP::Marker') {
         shift @pieces;
     }
+    my @stream;
     if (ref($pieces[0]) eq 'Crypt::OpenPGP::Compressed') {
+        ## Only the compressed packet would be read: a packet after it, a
+        ## data packet for instance, would be left out of every check in
+        ## verify(), which refuses such a message when it reads it itself.
+        return $pgp->error("Signed message is ambiguous: it has packets " .
+                           "after the compressed data")
+            if @pieces > 1;
+        ## Decompressed data is always packets, never armoured text, and
+        ## verify() has to read it the same way as it was read here.
+        @stream = ( IsPacketStream => 1 );
         $data = $pieces[0]->decompress or
             return $pgp->error("Decompression error: " . $pieces[0]->errstr);
-        $msg = Crypt::OpenPGP::Message->new( Data => $data ) or
+        $msg = Crypt::OpenPGP::Message->new( Data => $data,
+                                             IsPacketStream => 1 ) or
             return $pgp->error("Reading decompressed data failed: " .
                 Crypt::OpenPGP::Message->errstr);
         @pieces = $msg->pieces;
@@ -203,7 +214,7 @@ sub handle {
     my(%res);
     if ($class eq 'Crypt::OpenPGP::OnePassSig' ||
         $class eq 'Crypt::OpenPGP::Signature') {
-        my($valid, $sig) = $pgp->verify( Signature => $data );
+        my($valid, $sig) = $pgp->verify( Signature => $data, @stream );
         return $pgp->error("Error verifying signature: " . $pgp->errstr)
             if !defined $valid;
         $res{Validity} = $valid;
@@ -367,10 +378,28 @@ sub verify {
         return $pgp->error("Reading signature failed: " .
             Crypt::OpenPGP::Message->errstr);
     my @pieces = $msg->pieces;
+    ## In a clear-signed message the signed data is the text that is
+    ## shown, so the armoured block under it may hold a signature packet
+    ## and nothing else. Were it allowed to carry a signed message of its
+    ## own, that message would be verified and the text shown would not.
+    if (grep { ref($_) eq 'Crypt::OpenPGP::Plaintext' &&
+               $_->{is_cleartext} } @pieces) {
+        return $pgp->error("Clear-signed message is ambiguous: its " .
+                           "signature block must hold one signature " .
+                           "packet and nothing else")
+            unless @pieces == 2 &&
+                   ref($pieces[0]) eq 'Crypt::OpenPGP::Signature';
+    }
     if (ref($pieces[0]) eq 'Crypt::OpenPGP::Compressed') {
+        ## The packets after a compressed signed message would be left
+        ## out of every check below.
+        return $pgp->error("Signed message is ambiguous: it has packets " .
+                           "after the signed data")
+            if @pieces > 1;
         $data = $pieces[0]->decompress or
             return $pgp->error("Decompression error: " . $pieces[0]->errstr);
-        $msg = Crypt::OpenPGP::Message->new( Data => $data ) or
+        $msg = Crypt::OpenPGP::Message->new( Data => $data,
+                                             IsPacketStream => 1 ) or
             return $pgp->error("Reading decompressed data failed: " .
                 Crypt::OpenPGP::Message->errstr);
         @pieces = $msg->pieces;
@@ -388,6 +417,27 @@ sub verify {
     unless ($sig->{type} == 0x00 || $sig->{type} == 0x01 || $sig->{type} == 0x02) {
         return $pgp->error(sprintf("Invalid signature type 0x%02X: not a document signature", $sig->{type}));
     }
+    ## What is signed has to be one literal data packet: with more than
+    ## one, which of them the signature covers would be anyone's guess.
+    return $pgp->error("Signed message is ambiguous: it has more than " .
+                       "one data packet")
+        if ( grep { ref($_) eq 'Crypt::OpenPGP::Plaintext' } @pieces ) > 1;
+    return $pgp->error("No data packet found in signed message")
+        if defined $data && ref($data) ne 'Crypt::OpenPGP::Plaintext';
+    ## Nothing may follow: a packet after the signed message, a
+    ## compressed one for instance, could hold data that another reader
+    ## would take for the signed data.
+    return $pgp->error("Signed message is ambiguous: it has packets " .
+                       "after the signed data")
+        if @pieces > ( ref($pieces[0]) eq 'Crypt::OpenPGP::OnePassSig' ? 3 : 2 );
+    ## The caller asks about its own data, so the signature has to be a
+    ## detached one. If the message brings data of its own, verifying
+    ## that would say nothing about the data that was asked about.
+    return $pgp->error("Signature is not detached: it contains its own " .
+                       "data, so it cannot be verified against other data")
+        if $data && ( defined $param{Data} ||
+                      grep { defined } ref($param{Files}) eq 'ARRAY' ?
+                                       @{ $param{Files} } : $param{Files} );
     my @pte = ($sig->{type} == 0x01 ? (Mode => "t") : () );
     unless ($data) {
         if ($param{Data}) {
@@ -1640,6 +1690,16 @@ If called in list context, the second element returned in the return list
 will be the I<Crypt::OpenPGP::Signature> object representing the actual
 signature.
 
+I<verify> returns an error, not a result, for a message in which it is
+unclear what data is signed: one with more than one data packet or with
+packets after the signed data, or a
+clear-signed message whose signature block holds anything besides a
+single signature, that has header lines other than C<Hash>, or in which
+a line of the text starts with a dash that is not escaped. Note that I<verify> tells you whether the data in the
+message, or the data you supplied, is signed; it does not return that
+data. If you take the data from somewhere else, make sure it is the
+same data.
+
 Whitespace at the end of a line is covered by a signature like any
 other data, so adding or removing it makes the signature invalid. The
 one exception is a clear-signed message (see I<Clearsign> in I<sign>,
@@ -1676,6 +1736,12 @@ Specifies the original signed data.
 
 If the signature (in either I<Signature> or I<SigFile>) is a detached
 signature, either I<Data> or I<Files> is a mandatory argument.
+
+Give I<Data> or I<Files> only with a detached signature. A signature
+that is not detached brings its own copy of the signed data, and it is
+that copy which would be verified, not the data you supplied; so that a
+signed message cannot be passed off as a signature over some other
+data, I<verify> returns an error if it is given both.
 
 =item * Files
 

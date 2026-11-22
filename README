@@ -745,6 +745,16 @@ USAGE
     list will be the *Crypt::OpenPGP::Signature* object representing the
     actual signature.
 
+    *verify* returns an error, not a result, for a message in which it is
+    unclear what data is signed: one with more than one data packet or
+    with packets after the signed data, or a
+    clear-signed message whose signature block holds anything besides a
+    single signature, that has header lines other than "Hash", or in which
+    a line of the text starts with a dash that is not escaped. Note that *verify* tells you whether the data in the
+    message, or the data you supplied, is signed; it does not return that
+    data. If you take the data from somewhere else, make sure it is the same
+    data.
+
     Whitespace at the end of a line is covered by a signature like any other
     data, so adding or removing it makes the signature invalid. The one
     exception is a clear-signed message (see *Clearsign* in *sign*, above),
@@ -778,6 +788,12 @@ USAGE
 
         If the signature (in either *Signature* or *SigFile*) is a detached
         signature, either *Data* or *Files* is a mandatory argument.
+
+        Give *Data* or *Files* only with a detached signature. A signature
+        that is not detached brings its own copy of the signed data, and it
+        is that copy which would be verified, not the data you supplied; so
+        that a signed message cannot be passed off as a signature over some
+        other data, *verify* returns an error if it is given both.
 
     *   Files
 
