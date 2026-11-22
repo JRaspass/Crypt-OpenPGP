@@ -88,10 +88,13 @@ sub do_wim {
     if (defined $res->{Plaintext}) {
         print $res->{Plaintext};
     }
+    ## A bad signature is a failure, the same as in do_decrypt: say so
+    ## and exit with a failure status, so that a script which checks the
+    ## status cannot take the message for a good one.
     if (defined $res->{Validity}) {
         my $v = $res->{Validity};
-        print STDERR $v ? qq(Good signature from "$v".\n) :
-            "Bad signature.\n";
+        die "Bad signature.\n" unless $v;
+        print STDERR qq(Good signature from "$v".\n);
     }
 }
 
@@ -200,11 +203,17 @@ sub do_decrypt {
         }
     }
     print $pt;
-    warn "Signature verification failed: ", $pgp->errstr
-        unless defined $validity || $pgp->errstr ne 'No Signature';
+    ## decrypt() returns the text of a signed message whether or not its
+    ## signature is good. Say so, and exit with a failure status, when
+    ## the signature is bad or could not be checked: without that there
+    ## is nothing to tell text that was tampered with from text that was
+    ## not signed at all. errstr is "No Signature" only when the message
+    ## is not signed.
     if (defined $validity) {
-        print STDERR $validity ? qq(Good signature from "$validity".\n) :
-            "Bad signature.\n";
+        die "Bad signature.\n" unless $validity;
+        print STDERR qq(Good signature from "$validity".\n);
+    } elsif ($pgp->errstr !~ /^No Signature/) {
+        die "Signature verification failed: ", $pgp->errstr;
     }
 }
 
