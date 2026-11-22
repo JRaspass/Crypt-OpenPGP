@@ -104,6 +104,8 @@ COMPATIBILITY
         Encryption: symmetric cipher = "IDEA", compression = "ZIP",
         modification detection code (MDC) = 0
 
+        Decryption: MDC required (RequireMDC) = 0
+
         Signing: digest = "MD5", packet format = version 3
 
     *   PGP5
@@ -111,12 +113,16 @@ COMPATIBILITY
         Encryption: symmetric cipher = "3DES", compression = "ZIP",
         modification detection code (MDC) = 0
 
+        Decryption: MDC required (RequireMDC) = 0
+
         Signing: digest = "SHA-1", packet format = version 3
 
     *   GnuPG
 
         Encryption: symmetric cipher = "Rijndael", compression = "Zlib",
         modification detection code (MDC) = 1
+
+        Decryption: MDC required (RequireMDC) = 1
 
         Signing: digest = "RIPE-MD/160", packet format = version 4
 
@@ -287,6 +293,11 @@ USAGE
         function can handle both asymmetric and symmetric encryption.
 
         See the *PassphraseCallback* parameter for *decrypt*, below.
+
+    *   RequireMDC
+
+        Passed on to *decrypt* if the data is encrypted. See the
+        *RequireMDC* parameter for *decrypt*, below.
 
   $pgp->encrypt( %args )
     Encrypts a block of data. The encryption is actually done with a
@@ -472,10 +483,13 @@ USAGE
         attacks that modify the encrypted text by using a message digest to
         detect changes.
 
-        By default *MDC* is set to 0, and *encrypt* generates standard
-        encrypted data packets. Set it to a true value to turn on MDC
-        packets. Note that *MDC* will automatically be turned on if you are
-        using a *Compat* mode that is known to support it.
+        By default *MDC* is set to 1, and *encrypt* generates encrypted MDC
+        packets. Standard encrypted data packets are not integrity
+        protected: changes made to the encrypted text go undetected, and
+        *decrypt* refuses them unless its *RequireMDC* parameter is set to
+        0. Set *MDC* to 0 only to produce messages for software too old to
+        read MDC packets. *MDC* is turned off automatically if you are using
+        a *Compat* mode that does not support it ("PGP2" and "PGP5").
 
   $pgp->decrypt( %args )
     Decrypts a block of ciphertext. The ciphertext should be of the sort
@@ -585,6 +599,25 @@ USAGE
 
         This argument is optional if your secret key is protected; if not
         provided you should supply the *Passphrase* parameter (above).
+
+    *   RequireMDC
+
+        By default *decrypt* refuses to decrypt a message that is not
+        integrity protected, that is, one whose encrypted data is not
+        followed by a modification detection code (MDC). Without an MDC
+        nothing detects changes made to the encrypted text in transit, so
+        the plaintext that comes back may have been altered by an attacker.
+        In that case *decrypt* returns "undef" and the error says that the
+        message is not integrity protected.
+
+        Set *RequireMDC* to 0 to decrypt such a message anyway--for example
+        an old message, or one from software that does not produce MDC
+        packets (including *Crypt::OpenPGP* itself before version 1.22, by
+        default). Treat the result as unauthenticated unless it also carries
+        a signature that you verify.
+
+        *RequireMDC* defaults to 1, or to 0 if you are using a *Compat* mode
+        that does not support MDC packets ("PGP2" and "PGP5").
 
   $pgp->sign( %args )
     Creates and returns a digital signature on a block of data.

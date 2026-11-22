@@ -41,7 +41,9 @@ $Crypt::OpenPGP::Globals::Trim_trailing_ws = 1;
     %COMPAT = (
         PGP2 => {
               'sign'    => { Digest => 'MD5', Version => 3 },
-              'encrypt' => { Cipher => 'IDEA', Compress => 'ZIP' },
+              'encrypt' => { Cipher => 'IDEA', Compress => 'ZIP',
+                             MDC => 0 },
+              'decrypt' => { RequireMDC => 0 },
               'keygen'  => { Type => 'RSA', Cipher => 'IDEA',
                              Version => 3, Digest => 'MD5' },
               'PubRing' => [
@@ -60,7 +62,9 @@ $Crypt::OpenPGP::Globals::Trim_trailing_ws = 1;
 
         PGP5 => {
               'sign'    => { Digest => 'SHA1', Version => 3 },
-              'encrypt' => { Cipher => 'DES3', Compress => 'ZIP' },
+              'encrypt' => { Cipher => 'DES3', Compress => 'ZIP',
+                             MDC => 0 },
+              'decrypt' => { RequireMDC => 0 },
               'keygen'  => { Type => 'DSA', Cipher => 'DES3',
                              Version => 4, Digest => 'SHA1' },
               'PubRing' => [
@@ -81,6 +85,7 @@ $Crypt::OpenPGP::Globals::Trim_trailing_ws = 1;
               'sign'    => { Digest => 'SHA256', Version => 4 },
               'encrypt' => { Cipher => 'Rijndael', Compress => 'Zlib',
                              MDC => 1 },
+              'decrypt' => { RequireMDC => 1 },
               'keygen'  => { Type => 'RSA', Cipher => 'Rijndael',
                              Version => 4, Digest => 'SHA256' },
               'Config'  => [
@@ -208,6 +213,8 @@ sub handle {
         my($pt, $valid, $sig) = $pgp->decrypt(
                       Data => $data,
                       PassphraseCallback => $cb,
+                      ( map { exists $param{$_} ? ($_ => $param{$_}) : () }
+                        qw( RequireMDC Compat ) ),
                  );
         return $pgp->error("Decryption failed: " . $pgp->errstr)
             unless defined $pt;
@@ -448,6 +455,8 @@ sub encrypt {
     my %param = @_;
     $pgp->_merge_compat(\%param, 'encrypt') or
         return $pgp->error( $pgp->errstr );
+    ## Integrity-protect the encrypted data unless told otherwise.
+    $param{MDC} = 1 unless exists $param{MDC};
     my($data);
     require Crypt::OpenPGP::Cipher;
     require Crypt::OpenPGP::Ciphertext;
@@ -597,6 +606,12 @@ sub decrypt {
     my $pgp = shift;
     my %param = @_;
     my $wants_verify = wantarray;
+    $pgp->_merge_compat(\%param, 'decrypt') or
+        return $pgp->error( $pgp->errstr );
+    ## Refuse data that is not integrity protected unless told otherwise.
+    ## Only a defined false value turns the check off: an undefined one,
+    ## as from a missing configuration setting, leaves it on.
+    my $require_mdc = defined $param{RequireMDC} ? $param{RequireMDC} : 1;
     my($data);
     unless ($data = $param{Data}) {
         my $file = $param{Filename} or
@@ -673,6 +688,14 @@ sub decrypt {
     ## data packet where one is expected.
     return $pgp->error("No encrypted data packet found in message")
         unless ref($enc) eq 'Crypt::OpenPGP::Ciphertext';
+
+    ## A Symmetrically Encrypted Data packet (tag 9) carries no MDC, so
+    ## nothing detects changes made to the ciphertext. Which kind of packet
+    ## this is comes from the message itself, so it has to be checked here.
+    return $pgp->error("Message is not integrity protected (it has no " .
+                       "MDC); pass RequireMDC => 0 to decrypt it anyway")
+        if $require_mdc && ref($enc) eq 'Crypt::OpenPGP::Ciphertext' &&
+           !$enc->{is_mdc};
 
     ## If there is still no symkey and symmetric algorithm, *and* the
     ## first packet is a Crypt::OpenPGP::Ciphertext packet, assume that
@@ -943,6 +966,8 @@ formats they support.
 Encryption: symmetric cipher = C<IDEA>, compression = C<ZIP>,
 modification detection code (MDC) = C<0>
 
+Decryption: MDC required (RequireMDC) = C<0>
+
 Signing: digest = C<MD5>, packet format = version 3
 
 =item * PGP5
@@ -950,12 +975,16 @@ Signing: digest = C<MD5>, packet format = version 3
 Encryption: symmetric cipher = C<3DES>, compression = C<ZIP>,
 modification detection code (MDC) = C<0>
 
+Decryption: MDC required (RequireMDC) = C<0>
+
 Signing: digest = C<SHA-1>, packet format = version 3
 
 =item * GnuPG
 
 Encryption: symmetric cipher = C<Rijndael>, compression = C<Zlib>,
 modification detection code (MDC) = C<1>
+
+Decryption: MDC required (RequireMDC) = C<1>
 
 Signing: digest = C<RIPE-MD/160>, packet format = version 4
 
@@ -1144,6 +1173,11 @@ handle both asymmetric and symmetric encryption.
 
 See the I<PassphraseCallback> parameter for I<decrypt>, below.
 
+=item * RequireMDC
+
+Passed on to I<decrypt> if the data is encrypted. See the I<RequireMDC>
+parameter for I<decrypt>, below.
+
 =back
 
 =head2 $pgp->encrypt( %args )
@@ -1330,10 +1364,13 @@ are followed by a C<SHA-1> hash of the plaintext data. This prevents
 attacks that modify the encrypted text by using a message digest to
 detect changes.
 
-By default I<MDC> is set to C<0>, and I<encrypt> generates standard
-encrypted data packets. Set it to a true value to turn on MDC packets.
-Note that I<MDC> will automatically be turned on if you are using a
-I<Compat> mode that is known to support it.
+By default I<MDC> is set to C<1>, and I<encrypt> generates encrypted MDC
+packets. Standard encrypted data packets are not integrity protected:
+changes made to the encrypted text go undetected, and I<decrypt> refuses
+them unless its I<RequireMDC> parameter is set to C<0>. Set I<MDC> to
+C<0> only to produce messages for software too old to read MDC packets.
+I<MDC> is turned off automatically if you are using a I<Compat> mode
+that does not support it (C<PGP2> and C<PGP5>).
 
 =back
 
@@ -1447,6 +1484,26 @@ prompt the user for a passphrase; for example:
 
 This argument is optional if your secret key is protected; if not
 provided you should supply the I<Passphrase> parameter (above).
+
+
+=item * RequireMDC
+
+By default I<decrypt> refuses to decrypt a message that is not integrity
+protected, that is, one whose encrypted data is not followed by a
+modification detection code (MDC). Without an MDC nothing detects
+changes made to the encrypted text in transit, so the plaintext that
+comes back may have been altered by an attacker. In that case I<decrypt>
+returns C<undef> and the error says that the message is not integrity
+protected.
+
+Set I<RequireMDC> to C<0> to decrypt such a message anyway--for example
+an old message, or one from software that does not produce MDC packets
+(including I<Crypt::OpenPGP> itself before version 1.22, by default).
+Treat the result as unauthenticated unless it also carries a signature
+that you verify.
+
+I<RequireMDC> defaults to C<1>, or to C<0> if you are using a I<Compat>
+mode that does not support MDC packets (C<PGP2> and C<PGP5>).
 
 =back
 
