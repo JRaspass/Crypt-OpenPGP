@@ -56,6 +56,7 @@ sub read {
                               Data => Crypt::OpenPGP::Util::dash_unescape($text),
                               Mode => 't',
                     );
+        $pt->{is_cleartext} = 1;
         $data = $sig;
     }
 

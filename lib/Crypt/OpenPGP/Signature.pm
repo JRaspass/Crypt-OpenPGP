@@ -259,7 +259,10 @@ sub hash_data {
     elsif ($type eq 'Crypt::OpenPGP::Plaintext') {
         my $pt = shift;
         my $data = $pt->data;
-        if ($pt->mode eq 't') {
+        ## Whether the data is hashed as text is a property of the
+        ## signature: its type is covered by the signature, while the
+        ## mode of a literal data packet is not, and can be changed.
+        if ($sig->{type} == 0x01) {
             require Crypt::OpenPGP::Util;
             $buf->put_bytes(Crypt::OpenPGP::Util::canonical_text($data));
         }

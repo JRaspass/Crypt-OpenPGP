@@ -316,6 +316,10 @@ sub sign {
         @sigarg = ( Digest => $dgst->alg_id );
     }
     push @sigarg, (Type => 0x01) if $param{Clearsign};
+    ## Trailing whitespace is left out of the hash only in the cleartext
+    ## signature framework.
+    local $Crypt::OpenPGP::Globals::Trim_trailing_ws =
+        $param{Clearsign} ? 1 : 0;
     my $sig = Crypt::OpenPGP::Signature->new(
                           Data => $pt,
                           Key  => $cert,
@@ -421,21 +425,21 @@ sub verify {
         $cert = $kb->key_by_id($sig->key_id);
     }
 
-## pgp2 and pgp5 do not trim trailing whitespace from "canonical text"
-## signatures, only from cleartext signatures. So we first try to verify
-## the signature using proper RFC4880 canonical text, then if that fails,
-## retry without trimming trailing whitespace.
-## See:
-##   http://cert.uni-stuttgart.de/archive/ietf-openpgp/2000/01/msg00033.html
-    my($dgst, $found);
-    for (1, 0) {
-        local $Crypt::OpenPGP::Globals::Trim_trailing_ws = $_;
+    ## A text signature (type 0x01) is made over the text with its line
+    ## endings converted to CR LF. Trailing whitespace on a line is left
+    ## out of the hash only for a message in the cleartext signature
+    ## framework (RFC 4880, section 7.1); everywhere else it is signed
+    ## like any other data. Trying both, as was done before, let anyone
+    ## add trailing whitespace to a signed text without invalidating it.
+    my $dgst;
+    {
+        local $Crypt::OpenPGP::Globals::Trim_trailing_ws =
+            $data->{is_cleartext} ? 1 : 0;
         $dgst = $sig->hash_data($data) or
             return $pgp->error( $sig->errstr );
-        $found++, last if substr($dgst, 0, 2) eq $sig->{chk};
     }
     return $pgp->error("Message hash does not match signature checkbytes")
-        unless $found;
+        unless substr($dgst, 0, 2) eq $sig->{chk};
     ## Which key is used is decided by the issuer named in the signature,
     ## which is attacker-supplied: it may name a key that cannot sign, or
     ## one of another algorithm than the signature says it was made with.
@@ -1635,6 +1639,14 @@ value is unavailable, the return value will be C<1>.
 If called in list context, the second element returned in the return list
 will be the I<Crypt::OpenPGP::Signature> object representing the actual
 signature.
+
+Whitespace at the end of a line is covered by a signature like any
+other data, so adding or removing it makes the signature invalid. The
+one exception is a clear-signed message (see I<Clearsign> in I<sign>,
+above), where by definition whitespace at the end of a line is not part
+of the signed text. For a text signature, line endings are compared in
+their canonical form, so the same text with different line endings
+verifies.
 
 I<%args> can contain:
 
