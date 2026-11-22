@@ -92,6 +92,9 @@ sub find_keyblock_by_keyid {
             sub { $_[0]->key_id eq $key_id },
             [ PGP_PKT_PUBLIC_KEY, PGP_PKT_SECRET_KEY,
               PGP_PKT_PUBLIC_SUBKEY, PGP_PKT_SECRET_SUBKEY ], 1 );
+        ## Only key blocks that the key belongs to: a subkey has to be
+        ## bound to the primary key of its key block.
+        @kbs = grep { $_->key_by_id($key_id) } @kbs;
         return unless @kbs;
         $ref = $ring->{by_keyid}{ $key_id } = \@kbs;
     }
@@ -231,7 +234,10 @@ I<pack> to convert it to an octet string:
     pack 'H*', $hex_key_id
 
 If a keyblock is found where the key ID of either the master key or
-subkey matches I<$key_id> exactly, that keyblock will be returned.
+subkey matches I<$key_id> exactly, that keyblock will be returned. A
+subkey only counts if it is bound to the master key of its keyblock by
+a valid subkey binding signature; see I<valid_keys> in
+I<Crypt::OpenPGP::KeyBlock>.
 
 Short 4-octet key IDs (8 hex digits) are no longer accepted, because
 they are trivial to collide: a I<$key_id> that is not exactly 8 octets

@@ -655,7 +655,8 @@ sub decrypt {
             unless ($kb || $cert) &&
                    ref($sym_key) eq 'Crypt::OpenPGP::SessionKey';
         if ($kb) {
-            $cert = $kb->key_by_id($sym_key->key_id);
+            $cert = $kb->key_by_id($sym_key->key_id) or
+                return $pgp->error("Can't find a secret key to decrypt message");
             $cert->uid($kb->primary_uid);
         }
         if ($cert->is_protected) {
