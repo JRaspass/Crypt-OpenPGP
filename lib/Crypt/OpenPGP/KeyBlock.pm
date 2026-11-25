@@ -8,8 +8,31 @@ use Crypt::OpenPGP::PacketFactory;
 use Scalar::Util qw( refaddr );
 
 sub primary_uid {
-    $_[0]->{pkt}{ 'Crypt::OpenPGP::UserID' } ?
-        $_[0]->{pkt}{ 'Crypt::OpenPGP::UserID' }->[0]->id : undef;
+    my $kb = shift;
+    my($uid) = $kb->valid_uids;
+    $uid ? $uid->id : undef;
+}
+
+## The user IDs that the primary key has certified as its own.
+sub valid_uids {
+    my $kb = shift;
+    grep { $kb->is_valid_uid($_) }
+        @{ $kb->get('Crypt::OpenPGP::UserID') || [] };
+}
+
+## A user ID packet is a string, and anyone who can change a keyring or
+## a key server's answer can put one into a key block. What makes it the
+## key's own is a certification signature (type 0x10 to 0x13) made by
+## the primary key over the key and the user ID, so a user ID is only
+## used if it is followed by one that verifies. Otherwise a genuine
+## signature could be reported as made by whoever the attacker named.
+sub is_valid_uid {
+    my $kb = shift;
+    my($uid) = @_;
+    my $primary = $kb->key or return 0;
+    return 0 if $primary->is_subkey;
+    return 0 unless ref($uid) eq 'Crypt::OpenPGP::UserID';
+    $kb->_is_signed_by_primary($primary, $uid, 0x10, 0x11, 0x12, 0x13);
 }
 
 sub key { $_[0]->get('Crypt::OpenPGP::Certificate')->[0] }
@@ -123,6 +146,12 @@ sub add {
         ## those after the primary key are not over any one subject here.
         $kb->{subject} = $pkt->is_subkey ? $pkt : undef;
     }
+    elsif (ref($pkt) eq 'Crypt::OpenPGP::UserID') {
+        $kb->{subject} = $pkt;
+    }
+    elsif (ref($pkt) eq 'Crypt::OpenPGP::UserAttribute') {
+        $kb->{subject} = undef;
+    }
     elsif (ref($pkt) eq 'Crypt::OpenPGP::Signature') {
         if (my $subject = $kb->{subject}) {
             push @{ $kb->{sigs_over}{ refaddr($subject) } }, $pkt;
@@ -194,10 +223,38 @@ I<save>, but none of the methods below will return it.
 
 Revocation and expiry of keys are not checked.
 
+
 =head2 $kb->is_valid_key($cert)
 
 Returns true if I<$cert>, a certificate in this key block, is one of
 the keys returned by I<valid_keys>.
+
+=head2 $kb->primary_uid
+
+Returns the primary user ID of this key block as a string: the first
+user ID that the master key has certified as its own (see
+I<valid_uids>), or C<undef> if there is none.
+
+=head2 $kb->valid_uids
+
+Returns the user IDs (I<Crypt::OpenPGP::UserID> objects) that belong to
+this key block: those that are followed by a certification signature
+(type 0x10 to 0x13) made by the master key over the key and the user ID,
+and that verifies.
+
+A user ID packet is only a string, and anyone able to change a keyring
+or a key server's answer can put one into a key block. Were it taken at
+its word, a genuine signature could be reported as made by whoever that
+string named. A user ID without a valid self-certification stays in the
+key block, and is written out again by I<save>, but I<primary_uid> does
+not return it.
+
+Revocation of user IDs is not checked.
+
+=head2 $kb->is_valid_uid($uid)
+
+Returns true if I<$uid>, a user ID packet in this key block, is one of
+those returned by I<valid_uids>.
 
 =head2 $kb->encrypting_key
 

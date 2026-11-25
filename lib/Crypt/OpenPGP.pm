@@ -1684,7 +1684,10 @@ for an invalid signature, and C<undef> if an error occurs (in which
 case you should call I<errstr> to determine the source of the error).
 The 'true' value returned for a successful signature will be, if available,
 the PGP User ID of the person who created the signature. If that
-value is unavailable, the return value will be C<1>.
+value is unavailable, the return value will be C<1>. The user ID
+is the first one in the signer's key block that the key has certified
+as its own; see I<valid_uids> in I<Crypt::OpenPGP::KeyBlock>. A user ID
+that anyone could have added to the key block is not reported.
 
 If called in list context, the second element returned in the return list
 will be the I<Crypt::OpenPGP::Signature> object representing the actual
