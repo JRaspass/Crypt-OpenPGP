@@ -30,7 +30,8 @@ sub encrypt {
     my($data) = @_;
     my $ret = '';
     my $iv = $c->{iv};
-    my $out = $c->{unused} || '';
+    ## Not "|| ''": one leftover keystream byte equal to "0" is true data.
+    my $out = defined $c->{unused} ? $c->{unused} : '';
     my $size = length $out;
     while ( $data ne '' ) {
         unless ($size) {
@@ -53,7 +54,8 @@ sub decrypt {
     my($data) = @_;
     my $ret = '';
     my $iv = $c->{iv};
-    my $out = $c->{unused} || '';
+    ## Not "|| ''": one leftover keystream byte equal to "0" is true data.
+    my $out = defined $c->{unused} ? $c->{unused} : '';
     my $size = length $out;
     while ( $data ne '' ) {
         unless ($size) {
