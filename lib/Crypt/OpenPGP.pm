@@ -958,6 +958,15 @@ Crypt::OpenPGP - Pure-Perl OpenPGP implementation
         Passphrase => $pass,
     );
 
+=head1 STATUS
+
+I<Crypt::OpenPGP> has not had any real attention in years and is not
+being actively maintained. There are well known security concerns around
+pgp/gpg and recent LLM/AI research has potentially found concerns in some
+of the underlying cryptography. For now the current maintainer will address
+security vulnerabilities in the current implementation but it is time to
+look for alternate cryptographic utilities.
+
 =head1 DESCRIPTION
 
 I<Crypt::OpenPGP> is a pure-Perl implementation of the OpenPGP
